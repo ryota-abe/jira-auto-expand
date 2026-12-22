@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Jira Auto Expand",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Jiraの展開を自動化し、折りたたみ操作を隠す",
   "icons": {
     "16": "icons/icon16.png",
@@ -9,12 +9,31 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
+  "permissions": [
+    "storage"
+  ],
+  "action": {
+    "default_title": "Jira Auto Expand",
+    "default_popup": "options.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": false
+  },
   "content_scripts": [
     {
       "matches": [
         "https://*.atlassian.net/*"
       ],
-      "js": ["content.js"],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_start",
       "all_frames": true
     }

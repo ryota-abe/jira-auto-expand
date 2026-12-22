@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <title>Jira Auto Expand の設定</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Meiryo", sans-serif;
+      font-size: 14px;
+      margin: 0;
+      padding: 14px 16px;
+      min-width: 260px;
+      color: #172b4d;
+    }
+    h1 { font-size: 15px; margin: 0 0 12px; }
+    label { display: flex; align-items: center; gap: 8px; margin: 8px 0; cursor: pointer; }
+    .main { font-weight: 600; padding-bottom: 8px; border-bottom: 1px solid #dfe1e6; }
+    .sub { margin-left: 4px; }
+    fieldset { border: 0; margin: 0; padding: 0; }
+    fieldset:disabled label { color: #a5adba; cursor: default; }
+    .note { color: #6b778c; font-size: 12px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Jira Auto Expand</h1>
+  <label class="main"><input type="checkbox" id="enabled"> 自動展開を使う</label>
+  <fieldset id="details">
+    <label class="sub"><input type="checkbox" id="expandDescription"> 説明の「さらに表示」を押す</label>
+    <label class="sub"><input type="checkbox" id="expandChildIssues"> 子課題の「すべて表示」を押す</label>
+    <label class="sub"><input type="checkbox" id="hideCollapseButtons"> 「表示を減らす」などのボタンを隠す</label>
+  </fieldset>
+  <p class="note">変更はすぐ保存され、開いている Jira のページにも反映されます。</p>
+  <script src="options.js"></script>
+</body>
+</html>
