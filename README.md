@@ -4,6 +4,7 @@ Jira Cloud（`*.atlassian.net`）の課題画面で、折りたたまれてい�
 
 - 説明（Description）の「さらに表示」を自動で押す
 - 子課題・サブタスクの「すべて表示」を自動で押す
+- リンクされた作業項目の「すべて表示」を自動で押す
 - 「表示を減らす」「Show less」などの折りたたみボタンを隠し、開いた状態を保つ
 - ツールバーのアイコンから、全体と各機能をオンオフできる
 
@@ -24,6 +25,7 @@ Chrome ウェブストアには公開していません。
 - 自動展開を使う（全体のオンオフ。オフにすると何も押さず、隠したボタンも元に戻します）
 - 説明の「さらに表示」を押す
 - 子課題の「すべて表示」を押す
+- リンクされた作業項目の「すべて表示」を押す
 - 「表示を減らす」などのボタンを隠す
 
 設定は `chrome.storage.sync` に保存され、開いている Jira のページにもすぐ反映されます。
@@ -36,6 +38,7 @@ Chrome ウェブストアには公開していません。
 |---|---|---|
 | 説明の展開 | `button[data-testid='description-field.description-truncation.toggle']` | 開いたと確かめられるまで押す |
 | 子課題のすべて表示 | `button[data-testid='child-issues-panel.show-all']` | 開いたと確かめられるまで押す |
+| リンクされた作業項目のすべて表示 | `[data-testid='issue-view-content-issue-links.show-all']` | 開いたと確かめられるまで押す（testid がボタンを包む要素に付いていれば中のボタンを押す） |
 
 どちらも次のように扱います。`aria-expanded` が付かないボタンでも開閉を繰り返さないよう、状態は課題（ページ）ごとに覚えています。
 
@@ -50,7 +53,7 @@ Jira は画面を少しずつ組み立てるため、DOM の変化を `MutationO
 
 ## うまく動かないとき
 
-Jira 側の更新で `data-testid` が変わると、ボタンが押されなくなります。ブラウザの開発者ツールでボタンの `data-testid` を確かめ、`content.js` 冒頭の `DESCRIPTION_TOGGLE` と `CHILD_SHOW_ALL` を書き換えてください。
+Jira 側の更新で `data-testid` が変わると、ボタンが押されなくなります。ブラウザの開発者ツールでボタンの `data-testid` を確かめ、`content.js` 冒頭の `DESCRIPTION_TOGGLE`、`CHILD_SHOW_ALL`、`ISSUE_LINKS_SHOW_ALL` を書き換えてください。
 
 ## ファイル構成
 
