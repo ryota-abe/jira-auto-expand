@@ -28,17 +28,32 @@
   };
   let settings = { ...DEFAULT_SETTINGS };
 
-  // ページ（URL）ごとに、どの種類の展開ボタンを押したかを覚える。
-  // aria-expanded が付かないボタンでも、同じページでは 1 回しか押さないので開閉を繰り返さない。
-  // URL が変わった（別の課題を開いた）ら覚えた内容を捨てる。
+  // 展開ボタンを押す判断のための待ち時間
+  const SETTLE_MS = 800; // ボタンが現れてから最初に押すまで待つ（読み込み直後はまだ押しても反応しないことがある）
+  const VERIFY_MS = 1200; // 押してから開いたかどうかを確かめるまで待つ（押し直すたびに 1 倍、2 倍、3 倍…と延ばす）
+  // 開いたと確かめられないときに押す上限（1 ページ・1 種類あたり）。
+  // aria-expanded があれば開いたかどうかが確実にわかるので多めに、ないときは開閉を繰り返さないよう少なめにする
+  const MAX_CLICKS_WITH_ARIA = 6;
+  const MAX_CLICKS_WITHOUT_ARIA = 3;
+
+  // ページ（課題）ごとに、展開ボタンの状態を種類別に覚える。
+  // aria-expanded が付かないボタンでも、開いたと確かめられたらもう押さないので開閉を繰り返さない。
+  // 読み込み直後で押しても反応しなかったときは、上限まで押し直す。
+  // 別の課題を開いたら覚えた内容を捨てる。URL の一部だけ（追跡用のパラメーターなど）の変化では捨てない。
   let pageKey = '';
-  let clickedOnPage = new Map(); // 種類 → 押したときのボタンの文言
+  let expandState = new Map(); // 種類 → { firstSeenAt, clicks, label, at, hadAria, container, baseline, done }
+
+  function currentPageKey() {
+    // /browse/KEY-1 は pathname で、ボードの ?selectedIssue=KEY-1 はその値で区別する
+    const selected = new URLSearchParams(location.search).get('selectedIssue') || '';
+    return location.pathname + '|' + selected;
+  }
 
   function syncPage() {
-    const key = location.pathname + location.search;
+    const key = currentPageKey();
     if (key !== pageKey) {
       pageKey = key;
-      clickedOnPage = new Map();
+      expandState = new Map();
     }
   }
 
@@ -81,28 +96,93 @@
     }
   }
 
+  // ボタンのまわりで、開くと増えるもの（要素の数・文字数・高さ）を測るための入れ物
+  function findContainer(el) {
+    let node = el.parentElement;
+    for (let depth = 0; node && node !== document.body && depth < 6; depth += 1) {
+      if (node.getElementsByTagName('*').length >= 30) return node;
+      if (!node.parentElement || node.parentElement === document.body) return node;
+      node = node.parentElement;
+    }
+    return node || el;
+  }
+
+  function measure(container) {
+    return {
+      count: container.getElementsByTagName('*').length,
+      text: (container.textContent || '').length,
+      height: container.offsetHeight || 0,
+    };
+  }
+
+  function hasGrown(container, baseline) {
+    const now = measure(container);
+    return now.count > baseline.count || now.text > baseline.text + 20 || now.height > baseline.height + 8;
+  }
+
+  function press(state, el, label, now) {
+    state.clicks += 1;
+    state.label = label;
+    state.at = now;
+    state.hadAria = el.hasAttribute('aria-expanded');
+    state.container = findContainer(el);
+    state.baseline = measure(state.container);
+    el.click();
+  }
+
   // 展開ボタンの扱い（説明・子課題で共通）
-  //  1. aria-expanded="true" か折りたたみ側の文言 → 閉じる側なので隠す
-  //  2. このページでまだ押していない → 押して、押したときの文言を覚える
-  //  3. 押したあとで文言が変わった → 閉じる側になったとみなして隠す
-  //  4. 押したあとで文言が同じ → 何もしない（二度押さない）
-  function handleExpandButtons(kind, selector, root) {
+  //  1. aria-expanded="true" か折りたたみ側の文言 → 閉じる側なので隠す（開いたと確定）
+  //  2. 読み込みが終わり、ボタンが現れてから SETTLE_MS 待って押し、押したときの文言とまわりの大きさを覚える
+  //  3. 押したあとで文言が変わった、またはまわりの要素・文字・高さが増えた → 開いたと確定
+  //     （文言が変わっていればそのボタンは閉じる側なので隠す）
+  //  4. VERIFY_MS 待っても開いた様子がない → 押しても反応しなかったとみなして押し直す（上限まで）
+  //  5. 確定したあとは二度と押さない
+  function handleExpandButtons(kind, selector, root, now) {
+    let state = expandState.get(kind);
+
     for (const el of root.querySelectorAll(selector)) {
       const label = getLabel(el);
 
+      if (!state) {
+        state = { firstSeenAt: now, clicks: 0, label: '', at: 0, hadAria: false, container: null, baseline: null, done: false };
+        expandState.set(kind, state);
+      }
+
       if (el.getAttribute('aria-expanded') === 'true' || isCollapseLabel(label)) {
+        state.done = true;
         hide(el);
         continue;
       }
 
-      if (!clickedOnPage.has(kind)) {
-        if (el.disabled) continue;
-        clickedOnPage.set(kind, label);
-        el.click();
+      if (state.done) {
+        if (state.clicks > 0 && label !== state.label) hide(el);
         continue;
       }
 
-      if (label !== clickedOnPage.get(kind)) hide(el);
+      if (state.clicks === 0) {
+        // ページの読み込み（load）が終わり、ボタンが現れてから SETTLE_MS たってから押す
+        if (document.readyState !== 'complete' || now - state.firstSeenAt < SETTLE_MS || el.disabled) continue;
+        press(state, el, label, now);
+        continue;
+      }
+
+      if (label !== state.label) {
+        state.done = true;
+        hide(el);
+        continue;
+      }
+
+      if (now - state.at < VERIFY_MS * state.clicks) continue;
+
+      // aria-expanded があるボタンは false のままなら反応していない。ないボタンはまわりの変化で判断する
+      const container = state.container && state.container.isConnected ? state.container : findContainer(el);
+      const opened = state.hadAria ? false : hasGrown(container, state.baseline);
+      const maxClicks = state.hadAria ? MAX_CLICKS_WITH_ARIA : MAX_CLICKS_WITHOUT_ARIA;
+      if (opened || state.clicks >= maxClicks || el.disabled) {
+        state.done = true;
+        continue;
+      }
+      press(state, el, label, now);
     }
   }
 
@@ -113,13 +193,14 @@
 
     if (settings.hideCollapseButtons) ensureStyle();
     syncPage();
+    const now = Date.now();
 
     if (settings.expandDescription) {
-      handleExpandButtons('description', DESCRIPTION_TOGGLE, root);
+      handleExpandButtons('description', DESCRIPTION_TOGGLE, root, now);
     }
 
     if (settings.expandChildIssues) {
-      handleExpandButtons('childIssues', CHILD_SHOW_ALL, root);
+      handleExpandButtons('childIssues', CHILD_SHOW_ALL, root, now);
     }
 
     // その他の折りたたみボタンも従来どおり隠す
@@ -173,8 +254,8 @@
     if (wasHiding && !nowHiding) unhideAll();
 
     const turnedOn = (key) => settings.enabled && settings[key] && !(prev.enabled && prev[key]);
-    if (turnedOn('expandDescription')) clickedOnPage.delete('description');
-    if (turnedOn('expandChildIssues')) clickedOnPage.delete('childIssues');
+    if (turnedOn('expandDescription')) expandState.delete('description');
+    if (turnedOn('expandChildIssues')) expandState.delete('childIssues');
 
     run();
   }
