@@ -5,6 +5,7 @@ const DEFAULT_SETTINGS = {
   enabled: true,
   expandDescription: true,
   expandChildIssues: true,
+  expandIssueLinks: true,
   hideCollapseButtons: true,
 };
 

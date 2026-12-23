@@ -4,6 +4,9 @@
   // 展開ボタン（data-testid で直接探す。Jira 側で testid が変わったらここを直す）
   const DESCRIPTION_TOGGLE = "button[data-testid='description-field.description-truncation.toggle']";
   const CHILD_SHOW_ALL = "button[data-testid='child-issues-panel.show-all']";
+  // リンクされた作業項目の「すべて表示」。testid がボタン自体ではなく包む要素に付いていても中のボタンを押す
+  const ISSUE_LINKS_SHOW_ALL = "[data-testid='issue-view-content-issue-links.show-all']";
+  const CLICKABLE = 'button, [role="button"], a';
 
   // 折りたたみボタンを隠すための文言（従来どおり）
   const COLLAPSE_PATTERNS = [
@@ -24,6 +27,7 @@
     enabled: true, // 全体のオンオフ
     expandDescription: true, // 説明の「さらに表示」を押す
     expandChildIssues: true, // 子課題の「すべて表示」を押す
+    expandIssueLinks: true, // リンクされた作業項目の「すべて表示」を押す
     hideCollapseButtons: true, // 「表示を減らす」などの折りたたみボタンを隠す
   };
   let settings = { ...DEFAULT_SETTINGS };
@@ -137,10 +141,17 @@
   //     （文言が変わっていればそのボタンは閉じる側なので隠す）
   //  4. VERIFY_MS 待っても開いた様子がない → 押しても反応しなかったとみなして押し直す（上限まで）
   //  5. 確定したあとは二度と押さない
+  // testid の付いた要素がボタンでなければ、中のボタンを対象にする
+  function toClickable(el) {
+    if (el.matches(CLICKABLE)) return el;
+    return el.querySelector(CLICKABLE) || el;
+  }
+
   function handleExpandButtons(kind, selector, root, now) {
     let state = expandState.get(kind);
 
-    for (const el of root.querySelectorAll(selector)) {
+    for (const found of root.querySelectorAll(selector)) {
+      const el = toClickable(found);
       const label = getLabel(el);
 
       if (!state) {
@@ -203,6 +214,10 @@
       handleExpandButtons('childIssues', CHILD_SHOW_ALL, root, now);
     }
 
+    if (settings.expandIssueLinks) {
+      handleExpandButtons('issueLinks', ISSUE_LINKS_SHOW_ALL, root, now);
+    }
+
     // その他の折りたたみボタンも従来どおり隠す
     if (settings.hideCollapseButtons) {
       for (const el of root.querySelectorAll(COLLAPSE_CANDIDATES)) {
@@ -256,6 +271,7 @@
     const turnedOn = (key) => settings.enabled && settings[key] && !(prev.enabled && prev[key]);
     if (turnedOn('expandDescription')) expandState.delete('description');
     if (turnedOn('expandChildIssues')) expandState.delete('childIssues');
+    if (turnedOn('expandIssueLinks')) expandState.delete('issueLinks');
 
     run();
   }
