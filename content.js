@@ -35,17 +35,26 @@
   // 展開ボタンを押す判断のための待ち時間
   const SETTLE_MS = 800; // ボタンが現れてから最初に押すまで待つ（読み込み直後はまだ押しても反応しないことがある）
   const VERIFY_MS = 1200; // 押してから開いたかどうかを確かめるまで待つ（押し直すたびに 1 倍、2 倍、3 倍…と延ばす）
-  // 開いたと確かめられないときに押す上限（1 ページ・1 種類あたり）。
+  // 開いたと確かめられないときに押す上限（ボタンごと）。
   // aria-expanded があれば開いたかどうかが確実にわかるので多めに、ないときは開閉を繰り返さないよう少なめにする
   const MAX_CLICKS_WITH_ARIA = 6;
   const MAX_CLICKS_WITHOUT_ARIA = 3;
 
-  // ページ（課題）ごとに、展開ボタンの状態を種類別に覚える。
+  // 押したボタンが作り直されたとみなす時間。押してからこの間に消え、同じまわりの中に現れた同じ種類のボタンは同じものとして扱う。
+  // （aria-expanded があるボタンは状態が確実にわかるので引き継がない。人が別の課題に切り替えた場合と混ざらないよう短くする）
+  const ADOPT_MS = 1500;
+
+  // 展開ボタンの状態は、ボタン（要素）ごとに覚える。
+  // 親の説明とサイドパネルの子タスクの説明のように、同じ種類のボタンが同時にあっても別々に扱う。
   // aria-expanded が付かないボタンでも、開いたと確かめられたらもう押さないので開閉を繰り返さない。
   // 読み込み直後で押しても反応しなかったときは、上限まで押し直す。
-  // 別の課題を開いたら覚えた内容を捨てる。URL の一部だけ（追跡用のパラメーターなど）の変化では捨てない。
+  // 別の課題を開いたら（URL のパスか selectedIssue が変わったら）覚えた内容を捨てる。
   let pageKey = '';
-  let expandState = new Map(); // 種類 → { firstSeenAt, clicks, label, at, hadAria, container, baseline, done }
+  let generation = 0; // ページが変わるたびに増やす。古い世代の状態は使わない
+  const kindGenerations = new Map(); // 種類 → 設定でオンにし直した回数（その種類だけ覚えた内容を捨てるため）
+  const buttonStates = new WeakMap(); // ボタン → { gen, firstSeenAt, clicks, label, at, hadAria, container, baseline, done }
+  let recentPresses = []; // 押したばかりのボタン（作り直されたときに状態を引き継ぐため）{ kind, el, state }
+  const expandedLabels = new Map(); // 種類 → 開いたあとのボタンの文言の集まり（作り直されたボタンを閉じる側と見分ける）
 
   function currentPageKey() {
     // /browse/KEY-1 は pathname で、ボードの ?selectedIssue=KEY-1 はその値で区別する
@@ -57,8 +66,18 @@
     const key = currentPageKey();
     if (key !== pageKey) {
       pageKey = key;
-      expandState = new Map();
+      generation += 1;
+      recentPresses = [];
     }
+  }
+
+  function genOf(kind) {
+    return generation + ':' + (kindGenerations.get(kind) || 0);
+  }
+
+  function forgetKind(kind) {
+    kindGenerations.set(kind, (kindGenerations.get(kind) || 0) + 1);
+    recentPresses = recentPresses.filter((p) => p.kind !== kind);
   }
 
   function ensureStyle() {
@@ -124,23 +143,59 @@
     return now.count > baseline.count || now.text > baseline.text + 20 || now.height > baseline.height + 8;
   }
 
-  function press(state, el, label, now) {
+  function newState(kind, now) {
+    return { gen: genOf(kind), firstSeenAt: now, clicks: 0, label: '', at: 0, hadAria: false, container: null, baseline: null, done: false };
+  }
+
+  function press(kind, state, el, label, now) {
     state.clicks += 1;
     state.label = label;
     state.at = now;
     state.hadAria = el.hasAttribute('aria-expanded');
     state.container = findContainer(el);
     state.baseline = measure(state.container);
+    recentPresses = recentPresses.filter((p) => p.state !== state);
+    recentPresses.push({ kind, el, state });
     el.click();
   }
 
-  // 展開ボタンの扱い（説明・子課題で共通）
+  function markOpened(kind, state, el, label) {
+    state.done = true;
+    if (state.clicks > 0 && label !== state.label) {
+      if (!expandedLabels.has(kind)) expandedLabels.set(kind, new Set());
+      expandedLabels.get(kind).add(label);
+      hide(el);
+    }
+  }
+
+  // 初めて見るボタンの状態を決める。押した直後に作り直されたボタンなら、その状態を引き継ぐ
+  function stateFor(kind, el, now) {
+    const known = buttonStates.get(el);
+    if (known && known.gen === genOf(kind)) return known;
+
+    recentPresses = recentPresses.filter((p) => now - p.state.at < ADOPT_MS && p.state.gen === genOf(p.kind));
+    const index = recentPresses.findIndex((p) =>
+      p.kind === kind && !p.el.isConnected && !p.state.hadAria &&
+      p.state.container && p.state.container.isConnected && p.state.container.contains(el));
+    let state;
+    if (index >= 0) {
+      state = recentPresses[index].state;
+      recentPresses[index].el = el;
+    } else {
+      state = newState(kind, now);
+    }
+    buttonStates.set(el, state);
+    return state;
+  }
+
+  // 展開ボタンの扱い（説明・子課題・リンクされた作業項目で共通、ボタンごと）
   //  1. aria-expanded="true" か折りたたみ側の文言 → 閉じる側なので隠す（開いたと確定）
-  //  2. 読み込みが終わり、ボタンが現れてから SETTLE_MS 待って押し、押したときの文言とまわりの大きさを覚える
-  //  3. 押したあとで文言が変わった、またはまわりの要素・文字・高さが増えた → 開いたと確定
+  //  2. 前に開いたあとの文言と同じ文言の新しいボタン → 作り直された閉じる側のボタンとみなして隠す
+  //  3. 読み込みが終わり、ボタンが現れてから SETTLE_MS 待って押し、押したときの文言とまわりの大きさを覚える
+  //  4. 押したあとで文言が変わった、またはまわりの要素・文字・高さが増えた → 開いたと確定
   //     （文言が変わっていればそのボタンは閉じる側なので隠す）
-  //  4. VERIFY_MS 待っても開いた様子がない → 押しても反応しなかったとみなして押し直す（上限まで）
-  //  5. 確定したあとは二度と押さない
+  //  5. VERIFY_MS 待っても開いた様子がない → 押しても反応しなかったとみなして押し直す（上限まで）
+  //  6. 確定したあとは二度と押さない
   // testid の付いた要素がボタンでなければ、中のボタンを対象にする
   function toClickable(el) {
     if (el.matches(CLICKABLE)) return el;
@@ -148,16 +203,10 @@
   }
 
   function handleExpandButtons(kind, selector, root, now) {
-    let state = expandState.get(kind);
-
     for (const found of root.querySelectorAll(selector)) {
       const el = toClickable(found);
       const label = getLabel(el);
-
-      if (!state) {
-        state = { firstSeenAt: now, clicks: 0, label: '', at: 0, hadAria: false, container: null, baseline: null, done: false };
-        expandState.set(kind, state);
-      }
+      const state = stateFor(kind, el, now);
 
       if (el.getAttribute('aria-expanded') === 'true' || isCollapseLabel(label)) {
         state.done = true;
@@ -171,15 +220,20 @@
       }
 
       if (state.clicks === 0) {
+        const opened = expandedLabels.get(kind);
+        if (opened && opened.has(label)) {
+          state.done = true;
+          hide(el);
+          continue;
+        }
         // ページの読み込み（load）が終わり、ボタンが現れてから SETTLE_MS たってから押す
         if (document.readyState !== 'complete' || now - state.firstSeenAt < SETTLE_MS || el.disabled) continue;
-        press(state, el, label, now);
+        press(kind, state, el, label, now);
         continue;
       }
 
       if (label !== state.label) {
-        state.done = true;
-        hide(el);
+        markOpened(kind, state, el, label);
         continue;
       }
 
@@ -193,7 +247,7 @@
         state.done = true;
         continue;
       }
-      press(state, el, label, now);
+      press(kind, state, el, label, now);
     }
   }
 
@@ -269,9 +323,9 @@
     if (wasHiding && !nowHiding) unhideAll();
 
     const turnedOn = (key) => settings.enabled && settings[key] && !(prev.enabled && prev[key]);
-    if (turnedOn('expandDescription')) expandState.delete('description');
-    if (turnedOn('expandChildIssues')) expandState.delete('childIssues');
-    if (turnedOn('expandIssueLinks')) expandState.delete('issueLinks');
+    if (turnedOn('expandDescription')) forgetKind('description');
+    if (turnedOn('expandChildIssues')) forgetKind('childIssues');
+    if (turnedOn('expandIssueLinks')) forgetKind('issueLinks');
 
     run();
   }

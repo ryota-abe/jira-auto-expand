@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Jira Auto Expand",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Jiraの展開を自動化し、折りたたみ操作を隠す",
   "icons": {
     "16": "icons/icon16.png",
